@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>新幹線 座席管理表</title>
+  <style>
+    body {
+      font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif;
+      background: #f2f5f8;
+      color: #222;
+      margin: 0;
+      padding: 24px;
+    }
+    .container {
+      max-width: 760px;
+      margin: 0 auto;
+      background: #fff;
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+    }
+    .top-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.35rem;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      background: #eef2f7;
+      padding: 12px 14px;
+      border-radius: 10px;
+      margin-bottom: 20px;
+    }
+    button {
+      padding: 8px 16px;
+      font-size: 0.92rem;
+      font-weight: bold;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      background: #005bb5;
+      color: #fff;
+    }
+    button:hover {
+      background: #004285;
+    }
+    label {
+      font-size: 0.88rem;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    input[type="number"], select {
+      padding: 6px 8px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      background: #fff;
+    }
+    input[type="number"] {
+      width: 105px;
+    }
+    .legend {
+      display: flex;
+      gap: 16px;
+      font-size: 0.9rem;
+      margin-bottom: 14px;
+      align-items: center;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .badge-empty {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #22c55e;
+    }
+    .badge-occ {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ef4444;
+    }
+    .car {
+      border: 2px solid #334155;
+      border-radius: 12px;
+      padding: 18px;
+      background: #f8fafc;
+    }
+    .car-header {
+      text-align: center;
+      font-weight: bold;
+      color: #334155;
+      margin-bottom: 16px;
+      padding-bottom: 10px;
+      border-bottom: 1px dashed #cbd5e1;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr) 36px repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 12px;
+      align-items: center;
+    }
+    .aisle {
+      text-align: center;
+      font-size: 0.75rem;
+      color: #64748b;
+      font-weight: bold;
+    }
+    .seat {
+      border: 2px solid #94a3b8;
+      border-radius: 10px;
+      padding: 12px 6px;
+      text-align: center;
+      background: #fff;
+      transition: all 0.15s ease;
+    }
+    .seat.empty {
+      border-color: #16a34a;
+      background: #f0fdf4;
+      color: #15803d;
+    }
+    .seat.occupied {
+      border-color: #dc2626;
+      background: #fef2f2;
+      color: #b91c1c;
+    }
+    .seat-num {
+      font-size: 0.9rem;
+      font-weight: bold;
+      margin-bottom: 2px;
+    }
+    .seat-mark {
+      font-size: 1.65rem;
+      font-weight: bold;
+      line-height: 1.15;
+    }
+    .seat-state {
+      font-size: 0.75rem;
+      font-weight: bold;
+      margin-top: 2px;
+    }
+    .conn-text {
+      font-size: 0.85rem;
+      color: #475569;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="top-bar">
+      <h1>新幹線 座席管理表</h1>
+      <div id="connStatus" class="conn-text">状態: 未接続</div>
+    </div>
+
+    <div class="controls">
+      <button id="connectBtn">Arduinoに接続</button>
+      <label>
+        連動する座席:
+        <select id="targetSeatSelect"></select>
+      </label>
+      <label>
+        判定しきい値:
+        <input id="thresholdInput" type="number" value="14000" step="100" />
+      </label>
+    </div>
+
+    <div class="legend">
+      <div class="legend-item"><span class="badge-empty"></span> ○ 空席</div>
+      <div class="legend-item"><span class="badge-occ"></span> × 満席</div>
+    </div>
+
+    <div class="car">
+      <div class="car-header">▲ 進行方向（A・B・C ｜ 通路 ｜ D・E）</div>
+      <div id="seatGrid"></div>
+    </div>
+  </div>
+
+  <script>
+    const cols = ["A", "B", "C", "D", "E"];
+    const rows = [1, 2, 3, 4];
+    const seatGrid = document.getElementById("seatGrid");
+    const targetSeatSelect = document.getElementById("targetSeatSelect");
+    const thresholdInput = document.getElementById("thresholdInput");
+    const connectBtn = document.getElementById("connectBtn");
+    const connStatus = document.getElementById("connStatus");
+
+    // 内部判定用（画面には表示しない）
+    const seatOccupied = {};
+
+    rows.forEach((r) => {
+      const rowDiv = document.createElement("div");
+      rowDiv.className = "row";
+
+      cols.forEach((c, idx) => {
+        if (idx === 3) {
+          const aisle = document.createElement("div");
+          aisle.className = "aisle";
+          aisle.textContent = "通路";
+          rowDiv.appendChild(aisle);
+        }
+
+        const seatId = `${r}${c}`;
+        seatOccupied[seatId] = false;
+
+        const seatEl = document.createElement("div");
+        seatEl.className = "seat empty";
+        seatEl.id = `seat-${seatId}`;
+        seatEl.innerHTML = `
+          <div class="seat-num">${seatId}</div>
+          <div class="seat-mark">○</div>
+          <div class="seat-state">空席</div>
+        `;
+        rowDiv.appendChild(seatEl);
+
+        const opt = document.createElement("option");
+        opt.value = seatId;
+        opt.textContent = seatId;
+        targetSeatSelect.appendChild(opt);
+      });
+
+      seatGrid.appendChild(rowDiv);
+    });
+
+    function renderSeats() {
+      Object.keys(seatOccupied).forEach((seatId) => {
+        const isOccupied = seatOccupied[seatId];
+        const el = document.getElementById(`seat-${seatId}`);
+        el.className = `seat ${isOccupied ? "occupied" : "empty"}`;
+        el.querySelector(".seat-mark").textContent = isOccupied ? "×" : "○";
+        el.querySelector(".seat-state").textContent = isOccupied ? "満席" : "空席";
+      });
+    }
+
+    let port;
+    let keepReading = false;
+
+    connectBtn.addEventListener("click", async () => {
+      if (!("serial" in navigator)) {
+        alert("このブラウザは Web Serial API に未対応です。PC版の Google Chrome や Edge で開いてください。");
+        return;
+      }
+
+      try {
+        port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 9600 });
+        connStatus.textContent = "状態: 接続中";
+        keepReading = true;
+
+        const textDecoder = new TextDecoderStream();
+        const readableStreamClosed = port.readable.pipeTo(textDecoder.writable);
+        const reader = textDecoder.readable.getReader();
+
+        let buffer = "";
+        while (keepReading) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += value;
+          const lines = buffer.split("\n");
+          buffer = lines.pop();
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (trimmed.startsWith("A,")) {
+              const num = parseFloat(trimmed.split(",")[1]);
+              const threshold = parseFloat(thresholdInput.value) || 14000;
+              if (!Number.isNaN(num)) {
+                const targetId = targetSeatSelect.value;
+                seatOccupied[targetId] = num > threshold;
+                renderSeats();
+              }
+            }
+          }
+        }
+
+        reader.releaseLock();
+        await readableStreamClosed.catch(() => {});
+      } catch (err) {
+        connStatus.textContent = "状態: 未接続";
+      }
+    });
+
+    renderSeats();
+  </script>
+</body>
+</html>
